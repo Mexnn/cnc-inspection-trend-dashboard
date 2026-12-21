@@ -3,6 +3,7 @@ import type { DashboardSourceMetadata, SectionId } from '../dashboard/dashboard-
 export type LiveDefectPoint = { point_id:string; label:string };
 export type LiveVehicle = {
   rep_top_id:string; serial:string; model:string; registered_at_local:string;
+  inspection_date?:string|null;
   status:'ok'|'ng'|'unknown'; defects:LiveDefectPoint[]; invalid_bounds:boolean;
 };
 export type LiveSnapshot = DashboardSourceMetadata & {

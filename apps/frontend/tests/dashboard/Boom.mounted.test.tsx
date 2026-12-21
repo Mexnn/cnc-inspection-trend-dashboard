@@ -92,9 +92,15 @@ it('selects a BOOM measurement directly and uses the latest Part No. returned by
   vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([group]);
   vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['20T']);
   const ids = ['1','2','3'];
+  vi.spyOn(dashboardService,'availableMonths').mockResolvedValue([]);
+  vi.spyOn(dashboardService,'live').mockResolvedValue({
+    section:'boom',count:30,ok_count:30,ng_count:0,unknown_count:0,latest_registered_at_local:null,top_defects:[],
+    vehicles:Array.from({length:30},(_,i)=>({rep_top_id:String(i),serial:'S'+i,model:i?'20T':'13T',
+      registered_at_local:'2026-12-22',inspection_date:i?'2026-12-21':'2026-12-18',status:'ok',defects:[],invalid_bounds:false})),
+  });
   const api = vi.spyOn(dashboardService,'distribution').mockResolvedValue({
     section:'boom',model:'20T',part:'PART-A',count:ids.length,
-    vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
+    vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00',inspectionDate:'2026-01-01'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
       id,label,reference:{reportId:'1',min:'9',max:'11',excludedOlder:axis===0?1:0},
       samples:(axis===0?ids.slice(0,2):ids).map((reportId,index)=>({
@@ -105,7 +111,10 @@ it('selects a BOOM measurement directly and uses the latest Part No. returned by
   await act(async () => root.render(<DistributionPage onSessionExpired={onExpired}/>));
   expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   await act(async () => choose('#pc-section','boom'));
+  expect(host.querySelector('.calendar-trigger')?.textContent).toContain('ล่าสุด 30 คัน · ทุก Model');
+  expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('18 – 21 ธ.ค. 2569');
   await act(async () => choose('#pc-model','20T'));
+  expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('1 ม.ค. 2569');
   expect(api).toHaveBeenCalledTimes(1);
   expect(host.querySelector<HTMLSelectElement>('#pc-point')?.disabled).toBe(false);
   expect(host.querySelector('#pc-part')).toBeNull();

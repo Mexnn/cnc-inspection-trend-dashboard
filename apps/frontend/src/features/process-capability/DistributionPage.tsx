@@ -59,7 +59,11 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
  const snapshotRead=useDashboardQuery(modelKey,generation,retry,
   signal=>from?dashboardService.distribution(station,model,signal,{from,to}):dashboardService.distribution(station,model,signal),onSessionExpired,!modelRead.loading&&!modelRead.error);
  const snapshot=snapshotRead.data;
- const vehicles=!from && snapshot?.model===model && snapshot.section===section ? snapshot.vehicles : undefined;
+ const preview=useDashboardQuery(!from&&!model?sectionKey:null,generation,retry,
+  signal=>dashboardService.live(station,signal),onSessionExpired);
+ const dates=from ? undefined : model
+  ? snapshot?.vehicles.map(v=>v.inspectionDate)
+  : preview.data?.vehicles.map(v=>v.inspection_date);
  const loading=groupRead.loading||modelRead.loading||snapshotRead.loading;
  const error=snapshotRead.error?'อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง':'';
  const optionsError=groupRead.error||modelRead.error?'โหลดรายการตัวกรองล่าสุดไม่สำเร็จ':'';
@@ -95,13 +99,15 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
      </div>
      <div className="dashboard-calendar-label filter-field"><span>วันตรวจ / ช่วงเวลา</span>
       <CalendarPicker section={section} months={months.data??[]} from={from} to={to} period={period}
-       latestSummary={vehicles ? {
-        label:vehicles.length ? `ล่าสุด ${vehicles.length} คัน` : 'ไม่พบข้อมูล',
-        dates:vehicles.length ? inspectionSpan(vehicles.map(v=>v.inspectionDate)) : '',
+       latestSummary={!from && section ? {
+        label:dates?.length===0 ? 'ไม่พบข้อมูล' : `ล่าสุด ${dates?.length??30} คัน${model?'':' · ทุก Model'}`,
+        dates:dates ? (dates.length ? inspectionSpan(dates) : '') :
+         modelGone ? 'ไม่พบ Model ที่เลือก' : (model ? error||optionsError : preview.error) ? 'โหลดวันตรวจไม่สำเร็จ' : 'กำลังโหลดวันตรวจ…',
        } : undefined}
        generation={generation} onSessionExpired={onSessionExpired}
        onLatest={()=>setWindow(latest)} onRange={(period,from,to)=>setWindow({period,from,to})}/>
       {months.error&&<button type="button" onClick={()=>setRetry(x=>x+1)}>โหลดเดือนอีกครั้ง</button>}
+      {!model&&!from&&preview.error&&<button type="button" onClick={()=>setRetry(x=>x+1)}>โหลดวันตรวจอีกครั้ง</button>}
      </div>
      <div className="filter-field">
       <label htmlFor="pc-model">Model</label>
