@@ -23,3 +23,6 @@
 .form-notice p { margin: 8px 0 0; color: #52677a; font-size: .92rem; }
 .form-notice button { min-width: 132px; margin-top: 20px; font-variant-numeric: tabular-nums; }
 .form-notice [role="alert"] { color: #952b35; }
+
+.form-notice p { overflow-wrap: anywhere; }
+.form-notice button + button { margin-inline-start: 6px; }

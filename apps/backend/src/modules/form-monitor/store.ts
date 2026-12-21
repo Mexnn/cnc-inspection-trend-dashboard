@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.js';
-import { applicableEvidence, diffSnapshots, normalizeSnapshot, snapshotSchema, stationChangeSchema, summaryKind, payloadLimit,
+import { delivered, evidenceSchema, noticePhase, applicableEvidence, diffSnapshots, normalizeSnapshot, snapshotSchema, stationChangeSchema, summaryKind, payloadLimit,
   type Snapshot, type Station, type SyncEvidence } from './metadata.js';
 
 export const formTarget = 'factory_form_monitor_v1';
@@ -17,7 +17,32 @@ export const summaryKinds = ['blocked', 'table', 'columns', 'added', 'removed', 
 export const formEvent = stationChangeSchema.extend({ summary: z.enum(summaryKinds), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
 type Tx = Pick<PrismaClient, '$executeRawUnsafe' | '$queryRawUnsafe'>;
 type NoticeRow = { id: string; station: Station; summary: typeof summaryKinds[number] };
-export type FormNotice = NoticeRow & { token: string };
+export type FormNotice = NoticeRow & { token: string; previous?: string; table?: string; status?: string };
+
+// Keep the original event ID. Only an escalation gets a second presentation slot.
+const noticeJoin = `LEFT JOIN LATERAL (
+  SELECT p.details FROM public.activity_logs p
+  WHERE p.target_table=e.target_table AND p.action='FACTORY_FORM_SYNC_EVIDENCE'
+    AND p.details->>'eventId'=e.target_id ORDER BY p.activity_id DESC LIMIT 1
+) latest ON true`;
+const escalation = `(coalesce(latest.details->>'compatibility','')='blocked'
+  AND e.details->>'compatibility'<>'blocked')`;
+
+export function describeNotice(raw: unknown, result?: unknown) {
+  const event = formEvent.parse(raw);
+  const proof = result == null ? event : evidenceSchema.parse(result);
+  const blocked = noticePhase(proof) === 'blocked';
+  const problem = blocked ? proof.problem : undefined;
+  const item = problem ? event.forms.find(change => change.after?.id === problem.formId)
+    : event.forms.find(change => !change.before?.catalog && change.after?.catalog) ?? event.forms[0];
+  const previous = item?.comparedWith;
+  const status = blocked ? 'ซิงก์ติดปัญหา' + (problem?.missing.length ? ' · ขาด ' + problem.missing.slice(0, 3).join(', ')
+    : problem?.wrongType.length ? ' · ชนิดข้อมูลไม่ตรง ' + problem.wrongType.slice(0, 3).join(', ') : '')
+    : delivered(event.forms, proof) ? 'ซิงก์สำเร็จ' : proof.compatibility === 'verified' ? 'อ่านต้นทางได้ · รอผลซิงก์' : 'รอผลซิงก์';
+  return { station: event.station, summary: blocked ? 'blocked' as const : summaryKind({ ...event, ...proof }), status,
+    ...(item?.after?.catalog ? { table: 'public.report_' + item.after.id } : {}),
+    ...(previous?.catalog && previous.id !== item?.after?.id ? { previous: 'public.report_' + previous.id } : {}) };
+}
 export type NoticeStatus = 'pending' | 'shown' | 'acknowledged';
 
 export function createFormMonitorStore(db: Pick<PrismaClient, '$transaction'>, verify?: (tx: Tx) => Promise<void>) {
@@ -56,11 +81,18 @@ export function createFormMonitorStore(db: Pick<PrismaClient, '$transaction'>, v
     return rows.length === 1;
   }
 
-  async function state(tx: Tx, actor: string, id: string) {
+  async function escalated(tx: Tx, id: string) {
+    const [row] = await tx.$queryRawUnsafe<{ blocked: boolean }[]>(`SELECT ${escalation} AS blocked FROM public.activity_logs e
+      ${noticeJoin} WHERE e.target_table=$1 AND e.action=$2 AND e.target_id=$3 LIMIT 1`, formTarget, formAction, id);
+    return row?.blocked ?? false;
+  }
+
+  async function state(tx: Tx, actor: string, id: string, blocked: boolean) {
     const [row] = await tx.$queryRawUnsafe<{ acked: boolean; shown: boolean }[]>(`
       SELECT coalesce(bool_or(action=$4),false) AS acked, coalesce(bool_or(action=$5),false) AS shown
       FROM public.activity_logs WHERE target_table=$1 AND user_id=$2::bigint AND details->>'eventId'=$3
-        AND action IN ($4,$5)`, formTarget, actor, id, ackAction, shownAction);
+        AND action IN ($4,$5) AND (NOT $6::boolean OR details->>'escalated'='true')`,
+    formTarget, actor, id, ackAction, shownAction, blocked);
     return row.acked ? 'acknowledged' : row.shown ? 'shown' : 'pending';
   }
 
@@ -82,24 +114,32 @@ export function createFormMonitorStore(db: Pick<PrismaClient, '$transaction'>, v
         const fingerprint = (station: Station) => createHash('sha256')
           .update(JSON.stringify(snapshot.forms.filter(form => form.station === station))).digest('hex');
         for (const event of events) {
-          await append(tx, formAction, randomUUID(), formEvent.parse({
+          const change = formEvent.parse({
             ...event, summary: summaryKind(event), fingerprint: fingerprint(event.station),
-          }), snapshot.observedAt);
+          });
+          await append(tx, formAction, randomUUID(), {
+            ...change, delivered: delivered(event.forms, event),
+          }, snapshot.observedAt);
         }
         for (const [station, proof] of Object.entries(evidence) as [Station, SyncEvidence][]) {
           if (proof.compatibility === 'unknown' || events.some(event => event.station === station)) continue;
-          const [event] = await tx.$queryRawUnsafe<{ id: string; compatibility: string; issue: string | null; event: unknown }[]>(`
-            SELECT e.target_id AS id, coalesce(f.details->>'compatibility', e.details->>'compatibility') AS compatibility,
-              CASE WHEN f.details IS NULL THEN e.details->>'issue' ELSE f.details->>'issue' END AS issue, e.details AS event
+          const [event] = await tx.$queryRawUnsafe<{ id: string; proof: unknown; event: unknown }[]>(`
+            SELECT e.target_id AS id, f.details AS proof, e.details AS event
             FROM public.activity_logs e
             LEFT JOIN LATERAL (SELECT details FROM public.activity_logs
               WHERE target_table=$1 AND action=$5 AND details->>'eventId'=e.target_id ORDER BY activity_id DESC LIMIT 1) f ON true
             WHERE e.target_table=$1 AND e.action=$2 AND e.details->>'station'=$3 AND e.details->>'fingerprint'=$4
             ORDER BY e.activity_id DESC LIMIT 1`, formTarget, formAction, station, fingerprint(station), formEvidenceAction);
-          if (event && (proof.compatibility !== event.compatibility || proof.issue !== event.issue) &&
-              applicableEvidence(formEvent.parse(event.event).forms, proof)) {
+          if (!event) continue;
+          const original = formEvent.parse(event.event);
+          if (!applicableEvidence(original.forms, proof)) continue;
+          const prior = event.proof == null ? original : evidenceSchema.parse(event.proof);
+          // Preserve a confirmed delivery on unchanged/no-write scans. Ignore run-id-only differences.
+          if (prior.compatibility !== proof.compatibility || prior.issue !== proof.issue ||
+              JSON.stringify(prior.problem) !== JSON.stringify(proof.problem) ||
+              (!delivered(original.forms, prior) && delivered(original.forms, proof))) {
             await append(tx, formEvidenceAction, randomUUID(), {
-              eventId: event.id, compatibility: proof.compatibility, issue: proof.issue,
+              eventId: event.id, ...proof, delivered: delivered(original.forms, proof),
             }, snapshot.observedAt);
           }
         }
@@ -108,51 +148,65 @@ export function createFormMonitorStore(db: Pick<PrismaClient, '$transaction'>, v
     },
     async claim(actor: string): Promise<FormNotice | null> {
       return transaction(async tx => {
-        const rows = await tx.$queryRawUnsafe<NoticeRow[]>(`
-          SELECT e.target_id AS id, e.details->>'station' AS station, e.details->>'summary' AS summary
-          FROM public.activity_logs e WHERE e.target_table=$1 AND e.action=$2
+        const rows = await tx.$queryRawUnsafe<{ id: string; event: unknown; proof: unknown; blocked: boolean }[]>(`
+          SELECT e.target_id AS id, ${escalation} AS blocked, e.details AS event, latest.details AS proof
+          FROM public.activity_logs e ${noticeJoin} WHERE e.target_table=$1 AND e.action=$2
           AND NOT EXISTS (SELECT 1 FROM public.activity_logs n WHERE n.target_table=$1 AND n.user_id=$3::bigint
-            AND n.details->>'eventId'=e.target_id AND n.action IN ($4,$5))
+            AND n.details->>'eventId'=e.target_id AND n.action IN ($4,$5)
+            AND (NOT ${escalation} OR n.details->>'escalated'='true'))
           AND NOT EXISTS (SELECT 1 FROM public.activity_logs c WHERE c.target_table=$1 AND c.user_id=$3::bigint AND c.action=$6
             AND c.occurred_at > statement_timestamp() - $7::int * interval '1 second'
             AND NOT EXISTS (SELECT 1 FROM public.activity_logs n WHERE n.target_table=$1 AND n.user_id=$3::bigint
               AND (n.action=$5 OR (n.action=$4 AND n.occurred_at <= statement_timestamp() - interval '10 seconds'))
-              AND n.details->>'eventId'=c.details->>'eventId'))
+              AND n.details->>'eventId'=c.details->>'eventId'
+              AND coalesce(n.details->>'escalated','false')=coalesce(c.details->>'escalated','false')))
           ORDER BY e.activity_id LIMIT 1`, formTarget, formAction, actor, shownAction, ackAction, claimAction, noticeLeaseSeconds);
         const [event] = rows;
         if (!event) return null;
         if (!await exists(tx, event.id)) throw Error('FORM_MONITOR_EVENT_MISSING');
         const token = randomUUID();
-        await append(tx, claimAction, token, { eventId: event.id }, await databaseTime(tx), actor);
-        return { ...event, token };
+        await append(tx, claimAction, token, { eventId: event.id, escalated: event.blocked }, await databaseTime(tx), actor);
+        return { id: event.id, ...describeNotice(event.event, event.proof), token };
       });
     },
     shown(actor: string, id: string, token: string) {
       return transaction(async tx => {
         if (!await exists(tx, id)) return false;
-        const rows = await tx.$queryRawUnsafe<{ valid: boolean }[]>(`
+        const rows = await tx.$queryRawUnsafe<{ valid: boolean; blocked: boolean }[]>(`
           SELECT (user_id=$4::bigint AND details->>'eventId'=$5 AND
-            occurred_at > statement_timestamp() - $6::int * interval '1 second') AS valid
+            occurred_at > statement_timestamp() - $6::int * interval '1 second') AS valid, coalesce(details->>'escalated','false')='true' AS blocked
           FROM public.activity_logs WHERE target_table=$1 AND action=$2 AND target_id=$3 LIMIT 2`,
         formTarget, claimAction, uuid.parse(token), actor, id, noticeLeaseSeconds);
-        const prior = await state(tx, actor, id);
+        const blocked = rows[0]?.blocked ?? false;
+        const prior = await state(tx, actor, id, blocked);
         if (prior !== 'pending') return true;
         if (rows.length !== 1 || !rows[0].valid) return false;
-        await append(tx, shownAction, token, { eventId: id }, await databaseTime(tx), actor);
+        await append(tx, shownAction, token, { eventId: id, escalated: blocked }, await databaseTime(tx), actor);
         return true;
       });
     },
-    acknowledge(actor: string, id: string) {
+    acknowledge(actor: string, id: string, claimToken?: string) {
       return transaction(async tx => {
         if (!await exists(tx, id)) return false;
-        if (await state(tx, actor, id) !== 'acknowledged') {
-          await append(tx, ackAction, randomUUID(), { eventId: id }, await databaseTime(tx), actor);
+        let blocked: boolean;
+        if (claimToken) {
+          // A click belongs to the dialog actually presented, even if a later proof arrived meanwhile.
+          const claims = await tx.$queryRawUnsafe<{ blocked: boolean }[]>(`
+            SELECT coalesce(details->>'escalated','false')='true' AS blocked
+            FROM public.activity_logs WHERE target_table=$1 AND action=$2 AND target_id=$3
+              AND user_id=$4::bigint AND details->>'eventId'=$5 LIMIT 2`,
+          formTarget, claimAction, uuid.parse(claimToken), actor, id);
+          if (claims.length !== 1) return false;
+          blocked = claims[0].blocked;
+        } else blocked = await escalated(tx, id);
+        if (await state(tx, actor, id, blocked) !== 'acknowledged') {
+          await append(tx, ackAction, randomUUID(), { eventId: id, escalated: blocked }, await databaseTime(tx), actor);
         }
         return true;
       });
     },
     status(actor: string, id: string) {
-      return transaction(tx => state(tx, actor, uuid.parse(id)), false);
+      return transaction(async tx => state(tx, actor, uuid.parse(id), await escalated(tx, id)), false);
     },
   };
 }

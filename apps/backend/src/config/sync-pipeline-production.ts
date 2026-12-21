@@ -13,7 +13,7 @@ import { loadDirectSyncEvidence } from './sync-evidence.js';
 import { readFactoryForWebsite } from './website-sync-source.js';
 import { canonicalIdentity, checkpointFile, syncWebsiteStations } from './website-sync.js';
 import { inventoryBaseline, readFactoryFormMetadata } from './factory-form-metadata.js';
-import { type Station } from '../modules/form-monitor/metadata.js';
+import { finishEvidence, type Station } from '../modules/form-monitor/metadata.js';
 import type { createFormMonitorStore } from '../modules/form-monitor/store.js';
 import type { Observation, startFormMonitor } from '../modules/form-monitor/schedule.js';
 
@@ -97,8 +97,25 @@ export function prepareProductionSync() {
       await recoverPending(websiteSyncPendingFile);
     },
     async direct(runId: string, verify?:()=>Promise<void>,monitor?: Pick<ReturnType<typeof startFormMonitor>, 'wantsSyncMetadata' | 'offer'>): Promise<SyncStage> {
+      // Retain only form identifiers from the final attempt. Never publish a pre-commit success.
+      const written = new Map<Station, number[]>();
+      let captured: Observation | undefined;
       const report = await syncWebsiteStations({ runId, plans, verify,
-        readSource: (selected,keys) => readFactoryForWebsite(factory, source, history, selected, monitor,keys) });
+        onPersistedForms: (station, ids) => written.set(station, ids),
+        readSource: (selected, keys) => {
+          captured = undefined;
+          written.clear();
+          return readFactoryForWebsite(factory, source, history, selected, monitor && {
+            wantsSyncMetadata: monitor.wantsSyncMetadata, offer: observation => { captured = observation; },
+          }, keys);
+        } });
+      if (captured && monitor) {
+        for (const station of Object.keys(captured.evidence) as Station[]) {
+          const proof = captured.evidence[station];
+          if (proof) captured.evidence[station] = finishEvidence(proof, report, written.get(station) ?? []);
+        }
+        monitor.offer(captured);
+      }
       return recordWebsiteSyncStage(report);
     },
   };

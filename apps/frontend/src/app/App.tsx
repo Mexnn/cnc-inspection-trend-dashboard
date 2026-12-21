@@ -249,5 +249,5 @@ export function App({ service = accountService }: { service?: AccountService }) 
         userId={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/>}
     </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onCommitted={directory.refreshAfterChange} onClose={reported=>{if(!reported)directory.refreshOnResume();setImportOpen(false);}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={verifyExpiry}/>}
   </div>{session.role === 'admin' && verificationState === 'ready' &&
-    <FormNotice key={identity + ':' + workspaceEpoch} />}</div></>;
+    <FormNotice onOpenLog={() => goPage('system-errors', 'forms')} key={identity + ':' + workspaceEpoch} />}</div></>;
 }

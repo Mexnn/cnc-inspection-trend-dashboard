@@ -180,7 +180,7 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     rollback:'NOT_STARTED' as Cleanup,close:'NOT_STARTED' as Cleanup,elapsedMs:0,limits:{batchSize},
     coverage:[] as ReturnType<typeof formProgress>[],logicalCellsRead:0,workingBytesEstimated:0,
     scopeChanges:[] as {station:Station;formId:number;revision:number;change:string}[],
-    scopeIssue:null as {relation:string;columns?:string[]}|null, metadata:null as Snapshot|null,
+    scopeIssue:null as {relation:string;columns?:string[];missing?:string[];wrongType?:string[]}|null, metadata:null as Snapshot|null,
     verifiedDefinitions:new Set<number>(),absent:new Set<number>(),
     stations:[] as {station:Station;rowsExpected:string;rowsRead:string;columnsRead:number;endOfStream:boolean}[],
     winners,older};
@@ -272,7 +272,8 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
       const comparison=compareHistoricalColumns(columns as Form['columns'],target.columns);
       const headerAbsent=comparison.absent.filter(column=>!fieldPattern.test(column.name));
       if(comparison.incompatible.length||headerAbsent.length){
-        report.scopeIssue={relation:form.relation,columns:[...comparison.incompatible,...headerAbsent].map(column=>column.name)};
+        report.scopeIssue={relation:form.relation,columns:[...comparison.incompatible,...headerAbsent].map(column=>column.name),
+          missing:headerAbsent.map(column=>column.name),wrongType:comparison.incompatible.map(column=>column.name)};
         throw new BackfillError('HISTORICAL_SCHEMA_DRIFT');
       }
       const keys=liveKeys.filter(key=>key.table===name) as Form['keys'];
@@ -362,7 +363,10 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
           if(!legacy.length&&absent&&!sourceFields.has(field.name))continue;
           requireRead(legacy.length===1&&legacy[0].address===current[0].address&&legacy[0].label===current[0].label,
             'HISTORICAL_FIELD_MEANING_DRIFT');
-          requireRead(!form.catalog||sourceFields.has(field.name),'HISTORICAL_DEFINED_FIELD_WITHOUT_COLUMN');
+          if(form.catalog&&!sourceFields.has(field.name)){
+          report.scopeIssue={relation:form.relation,columns:[field.name],missing:[field.name]};
+          throw new BackfillError('HISTORICAL_DEFINED_FIELD_WITHOUT_COLUMN');
+        }
           const checkedDate=(discover||legacyCheckedDate.has(form.formId))&&field.name==='cluster_1_15_d'&&
             legacy[0].label==='Date_Checked by'&&legacy[0].type==='RegistrationDate'&&current[0].type==='Date';
           requireRead(legacy[0].type===current[0].type||checkedDate,'HISTORICAL_FIELD_TYPE_DRIFT');

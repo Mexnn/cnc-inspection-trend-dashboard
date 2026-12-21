@@ -49,7 +49,10 @@ const definitions = {
   },
   form: {
     table: 'activity_logs', key: 'activity_id', at: 'l.occurred_at', user: null,
-    outcome: outcomeSql("coalesce(proof.details->>'compatibility', l.details->>'compatibility')", { verified: 'success', blocked: 'failure' }),
+    outcome: `CASE WHEN coalesce(proof.details,l.details)->>'compatibility'='blocked' THEN 'failure'
+      WHEN coalesce(proof.details,l.details)->>'compatibility'='verified'
+        AND coalesce(proof.details,l.details)->>'delivered'='true' THEN 'success'
+      ELSE 'unknown' END`,
     columns: "l.target_id AS target, l.details->>'station' AS station, l.details->>'summary' AS summary",
   },
 } as const;
@@ -151,7 +154,7 @@ function map(source: DatabaseSource, row: DbRow, formPreview: boolean): EventDet
 export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
   async function read(source: DatabaseSource, filters: Filters, options: {
     id?: string; through?: string; before?: Position; asOf?: string; imports?: 'finished' | 'unfinished'; limit?: number;
-    formPreview?: boolean;
+    formPreview?: boolean; latestPerStation?: boolean;
     references?: { action: 'SYNC_RUN_ARCHIVED' | 'SYNC_AUTO_CHANGED'; ids: string[] };
   }) {
     const d = definitions[source];
@@ -171,6 +174,12 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
       if (options.references) where.push(`l.target_id = ANY(${parameter(options.references.ids)}::text[])`);
     }
     if (source === 'form') where.push('l.action = ' + parameter(formAction), 'l.target_table = ' + parameter(formTarget));
+    if (source === 'form' && options.latestPerStation && options.through) {
+      where.push(`NOT EXISTS (SELECT 1 FROM public.activity_logs newer
+        WHERE newer.target_table=l.target_table AND newer.action=l.action
+        AND newer.details->>'station'=l.details->>'station' AND newer.activity_id>l.activity_id
+        AND newer.activity_id<=${parameter(options.through)}::bigint)`);
+    }
     if (options.id) where.push(`${key} = ${parameter(options.id)}::bigint`);
     if (options.through) where.push(`${key} <= ${parameter(options.through)}::bigint`);
     if (options.asOf) where.push(`${d.at} <= ${parameter(options.asOf)}::timestamptz`);
@@ -209,7 +218,7 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
       SELECT ${key}::text AS key, to_char(${d.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
         ${d.user ?? 'NULL'}::text AS actor_id, ${d.user ? 'u.display_name' : 'NULL::text AS display_name'}, ${d.outcome} AS outcome, ${d.columns}
         ${source === 'form' && (options.id || options.formPreview) ? ', l.details' : ''}
-        ${source === 'form' && options.id ? ', proof.details AS proof' : ''}
+        ${source === 'form' && (options.id || options.formPreview) ? ', proof.details AS proof' : ''}
       FROM public.${d.table} l ${d.user ? 'LEFT JOIN public.users u ON u.user_id = ' + d.user : ''}
       ${formEvidence}
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}

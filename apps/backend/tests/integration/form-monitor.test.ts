@@ -190,7 +190,7 @@ test('Admin alone can claim, confirm presentation or acknowledge with session-bo
   }), {
     claim: async actor => { calls.push(['claim', actor]); return null; },
     shown: async (...args) => { calls.push(['shown', ...args]); return true; },
-    acknowledge: async (...args) => { calls.push(['ack', ...args]); return true; },
+    acknowledge: async (...args) => { calls.push(['ack', ...args.filter((x): x is string => x !== undefined)]); return true; },
   })]).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
@@ -216,6 +216,7 @@ test('Admin alone can claim, confirm presentation or acknowledge with session-bo
     assert.equal((await send('claim', {})).status, 200);
     assert.equal((await send('shown', { eventId, token: eventId })).status, 200);
     assert.equal((await send('acknowledge', { eventId })).status, 200);
-    assert.deepEqual(calls, [['claim', '7'], ['shown', '7', eventId, eventId], ['ack', '7', eventId]]);
+    assert.equal((await send('acknowledge', { eventId, claimToken: eventId })).status, 200);
+    assert.deepEqual(calls, [['claim', '7'], ['shown', '7', eventId, eventId], ['ack', '7', eventId], ['ack', '7', eventId, eventId]]);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });

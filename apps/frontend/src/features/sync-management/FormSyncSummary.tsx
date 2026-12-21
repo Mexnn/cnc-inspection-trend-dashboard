@@ -40,6 +40,7 @@ export function FormSyncSummary({ onOpenLog, onExpired }: {
   const incompletePending = incompleteCoverage || Boolean(page?.nextCursor);
   const changed = monitor?.state === 'verified' && observedTime !== '—' && !incompleteCoverage
     ? page?.latestFormChanged : undefined;
+  const blocked = page?.blockedStations?.length ? page.blockedStations.join(', ') : null;
   const pending = Boolean(page?.items.length);
   const stations = incompletePending ? [] : [...new Set(page?.items.flatMap(item =>
     item.formStation ? [item.formStation] : [],
@@ -70,13 +71,15 @@ export function FormSyncSummary({ onOpenLog, onExpired }: {
           {observedTime === '—' ? observedTime : <time dateTime={monitor?.observedAt ?? undefined}>{observedTime}</time>}
         </div>
       </div>
-      <button type="button" className="button secondary sync-form-summary-action" onClick={() => onOpenLog(pending)}>
+      <button type="button" className="button secondary sync-form-summary-action" onClick={() => onOpenLog(pending && !blocked)}>
         <History size={16} aria-hidden="true" />
-        <span>{pending ? 'ดูรายการรอยืนยัน' : 'ดูประวัติการเปลี่ยนแปลง'}</span>
+        <span>{blocked ? 'ดูปัญหาใน System Log' : pending ? 'ดูรายการรอยืนยัน' : 'ดูประวัติการเปลี่ยนแปลง'}</span>
         <ArrowRight size={16} aria-hidden="true" />
       </button>
     </div>
     <div aria-live="polite">
+      {blocked && <p className="sync-form-summary-pending"><TriangleAlert size={17} aria-hidden="true" />
+        <span>{blocked} · ซิงก์ติดปัญหา · รอบรวมยังไม่สำเร็จ</span></p>}
       {pending ? <p className="sync-form-summary-pending">
         <TriangleAlert size={17} aria-hidden="true" />
         <span>{stations.length > 0 && stations.join(', ') + ' · '}รอระบบซิงค์ยืนยันว่าอ่านข้อมูลได้</span>

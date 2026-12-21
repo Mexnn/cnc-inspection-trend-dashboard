@@ -183,3 +183,16 @@ it('aborts stale requests and distinguishes an unavailable source from a full re
   expect(list).toHaveBeenCalledTimes(4);
   expect(onExpired).toHaveBeenCalledOnce();
 });
+
+it('opens the affected station and separates required omissions from type mismatches', async () => {
+  const { dialog } = await openDetail({ ...event, category: 'forms', source: 'form', formStation: 'ARM',
+    labelTh: 'ตรวจพบตารางใหม่ในสถานี ARM', formStatus: 'ซิงก์ติดปัญหา · รอบรวมยังไม่สำเร็จ',
+    reference: 'f3412ce6-ce5d-40e2-b3d0-48103205d778', fields: [
+      { label: 'ตารางต้นเหตุ · ARM', value: 'public.report_2002' },
+      { label: 'คอลัมน์จำเป็นที่ขาด', value: 'rep_top_org' },
+      { label: 'คอลัมน์ที่ชนิดข้อมูลไม่ตรง', value: 'rep_top_id' },
+    ] });
+  for (const value of ['รอบรวมยังไม่สำเร็จ', 'public.report_2002', 'คอลัมน์จำเป็นที่ขาด', 'rep_top_org',
+    'ชนิดข้อมูลไม่ตรง', 'rep_top_id']) expect(dialog.textContent).toContain(value);
+  expect(dialog.textContent).not.toContain('ซิงก์สำเร็จ');
+});

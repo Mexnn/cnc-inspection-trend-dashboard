@@ -3,14 +3,10 @@ import { lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { formLimit, payloadLimit, snapshotSchema } from './metadata.js';
+import { evidenceSchema as evidence, payloadLimit, snapshotSchema } from './metadata.js';
 
 const defaultPath = fileURLToPath(new URL('../../../../../.secrets/form-monitor.json', import.meta.url));
 const source = z.enum(['metadata', 'direct-sync']);
-const evidence = z.object({
-  compatibility: z.enum(['unknown', 'verified', 'blocked']), issue: z.string().max(80).nullable(),
-  checkedForms: z.array(z.number().int().positive()).max(formLimit).optional(),
-});
 const state = z.object({
   status: z.object({
     state: z.enum(['waiting', 'verified', 'deferred', 'stale']),
@@ -22,7 +18,7 @@ const state = z.object({
   }).optional(),
 });
 const envelope = z.object({ version: z.literal(1), target: z.string().regex(/^[a-f0-9]{64}$/), state });
-const maxSize = payloadLimit + 32 * 1024;
+const maxSize = payloadLimit + 512 * 1024;
 export type FormMonitorState = z.infer<typeof state>;
 
 export function formMonitorState(target: string, path = defaultPath) {

@@ -87,7 +87,7 @@ export function startFormMonitor(options: {
       pending = undefined;
       publish(confirmed);
       due = stale || recovered ? now + 1_000
-        : due + monitorInterval * Math.max(1, Math.floor((now - due) / monitorInterval) + 1);
+        : due > now + 2_000 ? due : due + monitorInterval * Math.max(1, Math.floor((now - due) / monitorInterval) + 1);
       delay = Math.max(1, due - now);
     } catch (error) {
       const value = error instanceof Error ? error.message : '';
@@ -105,7 +105,8 @@ export function startFormMonitor(options: {
   return {
     wantsSyncMetadata,
     offer(observation: Observation) {
-      if (!wantsSyncMetadata() || clock.now() - Date.parse(observation.snapshot.observedAt) > 120_000) return;
+      const hasResult = Object.values(observation.evidence).some(proof => proof.runId);
+      if (stopped || pending || running || (!hasResult && !wantsSyncMetadata()) || clock.now() - Date.parse(observation.snapshot.observedAt) > 120_000) return;
       pending = { ...observation, source: 'direct-sync' };
       cancel();
       run();

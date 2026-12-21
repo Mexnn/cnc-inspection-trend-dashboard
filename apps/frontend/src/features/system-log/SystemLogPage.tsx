@@ -116,7 +116,8 @@ function FormResult({ event }: { event: Event }) {
       {moreColumns > 0 && <p>มีอีก {number.format(moreColumns)} คอลัมน์ในรายละเอียดเหตุการณ์</p>}
     </div>)}
     {moreTables > 0 && <p>มีอีก {number.format(moreTables)} ตารางในรายละเอียดเหตุการณ์</p>}
-    <Result outcome={event.outcome} form />
+    {event.formStatus ? <span className={'system-log-result ' + event.outcome}>{event.formStatus}</span>
+      : <Result outcome={event.outcome} form />}
   </div>;
 }
 
@@ -185,7 +186,7 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
       <h2 id="system-log-detail-title">รายละเอียดเหตุการณ์</h2>
       <button ref={close} className="button secondary" type="button" aria-label="ปิดรายละเอียด" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
-    <div className="system-log-detail-event"><h3>{event.labelTh}</h3><Result outcome={event.outcome} form={event.source === 'form'} /></div>
+    <div className="system-log-detail-event"><h3>{event.labelTh}</h3>{event.formStatus ?? <Result outcome={event.outcome} form={event.source === 'form'} />}</div>
     <section className="system-log-detail-group">
       <h3>ข้อมูลทั่วไป</h3>
       <dl className="system-log-details">

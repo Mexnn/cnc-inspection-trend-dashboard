@@ -19,7 +19,7 @@ export type Filters = {
 export type Event = {
   id: string; category: Category; source: Source; occurredAt: string; actionCode: string; labelTh: string;
   actor: Actor; outcome: Outcome;
-  formStation?: Station;
+  formStation?: Station; formStatus?: string;
   formChanges?: {
     tables: {
       previous: string | null;
@@ -42,7 +42,7 @@ export type EventDetail = Event & {
 };
 export type Coverage = { category: Category; state: 'partial' | 'unavailable'; reason: string };
 export type EventPage = { items: Event[]; nextCursor: string | null; snapshot: string; coverage: Coverage[];
-  formMonitor?: MonitorStatus | null; latestFormChanged?: boolean };
+  formMonitor?: MonitorStatus | null; latestFormChanged?: boolean; blockedStations?: Station[] };
 
 export const actorText = (actor: Actor) => actor.kind === 'system' ? 'System'
   : actor.displayName ?? (actor.id ? 'ผู้ใช้ #' + actor.id : 'ไม่ทราบ');

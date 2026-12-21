@@ -567,3 +567,13 @@ test.each([
     expect(page.button.disabled).toBe(expired);
   } finally { await page.unmount(); }
 });
+
+test('keeps the offending station visible on an unchanged scan', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const list = vi.spyOn(systemLogService, 'list').mockResolvedValue({ ...verifiedForms, blockedStations: ['ARM'] });
+  try {
+    await act(async () => root.render(<FormSyncSummary onExpired={vi.fn()} onOpenLog={vi.fn()} />));
+    expect(host.textContent).toContain('ARM · ซิงก์ติดปัญหา');
+  } finally { await act(async () => root.unmount()); list.mockRestore(); }
+});

@@ -9,7 +9,7 @@ const displayMs = 10_000;
 const available = () => document.visibilityState !== 'hidden' && !document.querySelector('dialog[open]:not(.form-notice)');
 type PresentedNotice = Notice & { requestedAt: number };
 
-export function FormNotice({ service = formNoticeService }: { service?: typeof formNoticeService }) {
+export function FormNotice({ service = formNoticeService, onOpenLog }: { service?: typeof formNoticeService; onOpenLog?: () => void }) {
   const [notice, setNotice] = useState<PresentedNotice | null>(null);
   const [seconds, setSeconds] = useState(10);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
   const titleId = useId();
   const descriptionId = useId();
   const control = useRef<{
-    signal: AbortSignal; dismiss(id: string, delay?: number): void; acknowledge(id: string): Promise<void>;
+    signal: AbortSignal; dismiss(id: string, delay?: number): void; acknowledge(id: string, token: string): Promise<void>;
     presented(notice: PresentedNotice): void;
   } | null>(null);
 
@@ -44,7 +44,7 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
         const next = await service.claim(signal);
         if (signal.aborted) return;
         if (!next || !available()) { schedule(pollingMs); return; }
-        if (recent.has(next.id)) {
+        if (recent.has(next.id + ':' + next.summary)) {
           presented({ ...next, requestedAt: lastRequest });
           schedule(12_000);
           return;
@@ -65,7 +65,7 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
     }
     function presented(item: PresentedNotice) {
       if (recent.size >= 64) recent.delete(recent.values().next().value!);
-      recent.add(item.id);
+      recent.add(item.id + ':' + item.summary);
       function confirm() {
         if (signal.aborted) return;
         void service.shown(item, signal).catch(() => {
@@ -77,11 +77,11 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
       }
       confirm();
     }
-    async function acknowledge(id: string) {
+    async function acknowledge(id: string, token: string) {
       setBusy(true);
       setFailure(false);
       try {
-        await service.acknowledge(id, signal);
+        await service.acknowledge(id, signal, token);
         dismiss(id);
       } catch {
         if (!signal.aborted && displayed === id) setFailure(true);
@@ -142,9 +142,14 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
   return <dialog className="form-notice" ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId}
     onCancel={event => { event.preventDefault(); control.current?.dismiss(notice.id); }}>
     <h2 id={titleId}>{changeSummary(notice.station, notice.summary)}</h2>
-    <p id={descriptionId}>ดูรายละเอียดใน System Log</p>
+    {notice.table && <p><code>{notice.previous && notice.previous + ' → '}{notice.table}</code></p>}
+    <p id={descriptionId}>{notice.status ?? 'รอผลซิงก์'}</p>
+    {onOpenLog ? <button type="button" className="button secondary" onClick={() => {
+      control.current?.dismiss(notice.id);
+      onOpenLog();
+    }}>ดูรายละเอียดใน System Log</button> : <p>ดูรายละเอียดใน System Log</p>}
     <button type="button" className="button primary" disabled={busy} aria-label="รับทราบ"
-      onClick={() => { void control.current?.acknowledge(notice.id); }}>รับทราบ <span aria-hidden="true">({seconds})</span></button>
+      onClick={() => { void control.current?.acknowledge(notice.id, notice.token); }}>รับทราบ <span aria-hidden="true">({seconds})</span></button>
     {failure && <p role="alert">บันทึกการรับทราบไม่สำเร็จ</p>}
   </dialog>;
 }

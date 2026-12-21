@@ -25,6 +25,7 @@ type Config=ReturnType<typeof loadDatabaseConfig>;
 type Identity={expectedDatabaseOwner:string;expectedDatabaseMarker:string};
 export type WebsiteSyncOptions={load?:typeof loadDatabaseConfig;identity?:(config:Config)=>Identity;
   verify?:()=>Promise<void>;journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;
+  onPersistedForms?:(station:WebsiteStationPlan['station'],forms:number[])=>void;
   plans:WebsiteStationPlan[];runId?:string;readSource:(plans:WebsiteStationPlan[],keys:PublishedKey[])=>Promise<FactoryWebsiteSource>};
 
 export function canonicalIdentity(config:Config):Identity{
@@ -338,6 +339,14 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
       summary.persistedParity=rows.size===changes.expected.size&&websiteRowsDigest(rows)===websiteRowsDigest(changes.expected)&&
         summary.removedReadback===summary.deleteIneligible;
       requireWebsite(summary.persistedParity,'SYNC2_WEBSITE_PERSISTED_PARITY_MISMATCH');
+      if(options.onPersistedForms){
+        const index=plan.columns.findIndex(column=>column.name==='def_top_id');
+        const written=new Set<number>();
+        for(const group of [changes.inserted,changes.updated]){
+          for(const row of group)if(index>=0&&row[index])written.add(Number(row[index]));
+        }
+        options.onPersistedForms(plan.station,[...written]);
+      }
     }
     report.activeStation=null;
     requireWebsite((await sql.query('ROLLBACK')).command==='ROLLBACK','SYNC2_READBACK_END_UNCONFIRMED');

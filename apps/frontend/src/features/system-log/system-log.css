@@ -46,7 +46,7 @@
 .system-log-form-change ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .system-log-form-change li { margin-top: 3px; }
 .system-log-form-change li span { display: block; margin-left: 10px; }
-.system-log-form-result .system-log-result { margin-top: 5px; }
+.system-log-form-result .system-log-result { margin-top: 5px; white-space: normal; overflow-wrap: anywhere; }
 .system-log-scroll .system-log-empty { height: 190px; text-align: center; color: #52677a; }
 .system-log-pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 14px; }
 .system-log-pager [role=status] { margin-right: auto; }

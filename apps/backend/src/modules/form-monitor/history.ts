@@ -1,7 +1,7 @@
 import type { EventDetail, Outcome } from '../system-log/contract.js';
 import { systemActor } from '../system-log/sync-event-detail.js';
 import { formAction, formEvent, summaryKinds } from './store.js';
-import { stationSchema, type FormChange } from './metadata.js';
+import { delivered, evidenceSchema, stationSchema, type FormChange } from './metadata.js';
 import { changeSummary } from './summary.js';
 import { z } from 'zod';
 
@@ -35,10 +35,23 @@ export function projectFormChange(row: {
     occurredAt: row.at, actor: systemActor, actionCode: formAction, outcome: row.outcome,
     labelTh: changeSummary(station, kind), formStation: station, fields: [] };
   if (row.details == null) return event;
+  const parsed = formEvent.safeParse(row.details);
+  if (!parsed.success) {
+    if (preview) return event;
+    throw parsed.error;
+  }
+  const change = parsed.data;
+  const proof = row.proof == null ? change : evidenceSchema.parse(row.proof);
+  const synced = delivered(change.forms, proof);
+  const problem = proof.compatibility === 'blocked' && change.forms.some(f => f.after?.id === proof.problem?.formId)
+    ? proof.problem : undefined;
+  const status = synced ? 'ซิงก์สำเร็จ · ยืนยันการเขียนและตรวจผลปลายทางแล้ว'
+    : proof.compatibility === 'verified' ? 'Direct Sync ยืนยันการอ่านข้อมูลต้นทาง · ยังไม่ยืนยันการเขียนปลายทาง'
+    : proof.compatibility === 'blocked' ? 'ซิงก์ติดปัญหา · รอบรวมยังไม่สำเร็จ' : 'รอข้อมูลจาก Direct Sync';
+  if (proof.compatibility !== 'unknown') event.formStatus = status;
   if (preview) {
-    const stored = formEvent.safeParse(row.details);
-    if (!stored.success) return event;
-    const { forms } = stored.data;
+    const forms = problem ? [...change.forms].sort((a, b) =>
+      Number(b.after?.id === problem.formId) - Number(a.after?.id === problem.formId)) : change.forms;
     const tableLimit = 2;
     const columnLimit = 4;
     event.formChanges = {
@@ -55,12 +68,13 @@ export function projectFormChange(row: {
     };
     return event;
   }
-  const change = formEvent.parse(row.details);
-  const proof = row.proof == null ? change : z.object({ compatibility: z.enum(['verified', 'blocked']),
-    issue: z.string().max(80).nullable() }).parse(row.proof);
-  const status = { unknown: 'รอข้อมูลจาก Direct Sync', verified: 'Direct Sync ยืนยันการอ่านข้อมูลต้นทาง',
-    blocked: 'Direct Sync พบปัญหาขณะอ่านข้อมูลต้นทาง' }[proof.compatibility];
   event.fields = [field('สถานี', change.station), field('สถานะความเข้ากันได้', status)];
+  if (proof.runId) event.fields.push(field('รอบ Direct Sync', proof.runId));
+  if (problem) {
+    event.fields.push(field('ตารางต้นเหตุ · ' + station, 'public.report_' + problem.formId));
+    if (problem.missing.length) event.fields.push(field('คอลัมน์จำเป็นที่ขาด', problem.missing.join(', ')));
+    if (problem.wrongType.length) event.fields.push(field('คอลัมน์ที่ชนิดข้อมูลไม่ตรง', problem.wrongType.join(', ')));
+  }
   if (proof.issue) event.fields.push(field('รหัสผลตรวจ Direct Sync', proof.issue));
   for (const item of change.forms) {
     const suffix = ' · แบบตรวจ #' + (item.after?.id ?? item.before?.id);

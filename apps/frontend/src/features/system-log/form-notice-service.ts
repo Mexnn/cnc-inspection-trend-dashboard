@@ -23,5 +23,7 @@ export const formNoticeService = {
   shown(notice: FormNotice, signal: AbortSignal) {
     return post<boolean>('shown', { eventId: notice.id, token: notice.token }, signal);
   },
-  acknowledge(id: string, signal: AbortSignal) { return post<boolean>('acknowledge', { eventId: id }, signal); },
+  acknowledge(id: string, signal: AbortSignal, claimToken?: string) {
+    return post<boolean>('acknowledge', { eventId: id, ...(claimToken && { claimToken }) }, signal);
+  },
 };

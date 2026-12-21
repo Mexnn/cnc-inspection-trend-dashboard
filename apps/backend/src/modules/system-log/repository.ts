@@ -49,9 +49,9 @@ function compare(a: Position, b: Position) {
   const bKey = databaseId(b.key) ? b.key.padStart(19, '0') : b.key;
   return aKey === bKey ? 0 : aKey > bKey ? -1 : 1;
 }
-function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome, formStation, formChanges }: EventDetail): Event {
+function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome, formStation, formStatus, formChanges }: EventDetail): Event {
   return { id, occurredAt, source, category, actionCode, labelTh, actor, outcome,
-    ...(formStation && { formStation }), ...(formChanges && { formChanges }) };
+    ...(formStatus && { formStatus }), ...(formStation && { formStation }), ...(formChanges && { formChanges }) };
 }
 function matches(detail: EventDetail, filters: Filters) {
   const time = Date.parse(detail.occurredAt);
@@ -225,7 +225,12 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
           .then(([event]) => Boolean(event && Date.parse(event.occurredAt) === Date.parse(observedAt)))
           .catch(() => undefined)
         : undefined;
-      return { items: rows.slice(0, pageSize).map(item => summary(item.detail)), nextCursor, snapshot: id, coverage: snapshot.coverage,
+      const blockedStations = initial && filters.category === 'forms' && filters.outcome === 'unknown' && through !== undefined
+        ? await db.read('form', { outcome: 'failure' }, { through, latestPerStation: true, limit: 3 })
+          .then(items => items.flatMap(item => item.formStation ? [item.formStation] : []))
+          .catch(() => undefined)
+        : undefined;
+      return { ...(blockedStations && { blockedStations }), items: rows.slice(0, pageSize).map(item => summary(item.detail)), nextCursor, snapshot: id, coverage: snapshot.coverage,
         ...(snapshot.filters.category === 'forms' && formMonitor ? { formMonitor: initial ? monitor : formMonitor() } : {}),
         ...(latestFormChanged !== undefined && { latestFormChanged }) };
     },

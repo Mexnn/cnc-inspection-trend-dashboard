@@ -151,7 +151,8 @@ export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameter
       for(const item of stations)evidence[item.station]={compatibility:'verified',issue:null,
         checkedForms:read.metadata.forms.filter(form=>form.station===item.station&&read.verifiedDefinitions.has(form.id)).map(form=>form.id)};
     }else if(blockedStation&&read.error&&/^HISTORICAL_(?:FORM|RELATION|SCHEMA|NEW_FORM|KEY|FIELD|DEFINED_FIELD)/.test(read.error)){
-      evidence[blockedStation]={compatibility:'blocked',issue:read.error,checkedForms:id===null?[]:[id]};
+      evidence[blockedStation]={compatibility:'blocked',issue:read.error,checkedForms:id===null?[]:[id],
+        ...(id!==null?{problem:{formId:id,missing:read.scopeIssue?.missing??[],wrongType:read.scopeIssue?.wrongType??[]}}:{})};
     }
     monitor?.offer({snapshot:read.metadata,evidence});
   };

@@ -29,7 +29,7 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
       GRANT USAGE ON SEQUENCE public.activity_logs_activity_id_seq TO fixture_form;
       GRANT SELECT (user_id, display_name) ON public.users TO fixture_form;
       INSERT INTO public.users(user_id, username, password_hash, display_name)
-      VALUES (7,'7','FIXTURE','Admin A'), (8,'8','FIXTURE','Admin B');
+      VALUES (7,'7','FIXTURE','Admin A'), (8,'8','FIXTURE','Admin B'), (9,'9','FIXTURE','Admin C');
     `);
     const store = createFormMonitorStore(app);
     const initial = snapshot(undefined, '2026-12-13T07:00:00.000Z');
@@ -49,12 +49,26 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
     const restarted = createFormMonitorStore(app);
     assert.equal(await restarted.record(current, () => { throw Error('must reuse stored baseline'); }, mapped, {}), 0);
     assert.equal(await count(), 3);
+    const original = await store.claim('9');
+    assert.ok(original);
+    assert.equal(await store.shown('9', original.id, original.token), true);
+    // The initial dialog remains open while Sync discovers the blocker.
+    assert.equal(await restarted.claim('9'), null);
     const later = { ...current, observedAt: '2026-12-13T07:30:00.000Z' };
     assert.equal(await restarted.record(later, () => initial, mapped,
       { ARM: { compatibility: 'blocked', issue: 'HISTORICAL_FIELD_MEANING_DRIFT' } }), 0);
     assert.equal(await restarted.record(later, () => initial, mapped,
       { ARM: { compatibility: 'blocked', issue: 'HISTORICAL_FIELD_MEANING_DRIFT' } }), 0);
-    assert.equal(await count(), 4);
+    assert.equal(await count(), 6);
+    assert.equal(await store.acknowledge('9', original.id, original.token), true);
+    assert.equal(await store.status('9', original.id), 'pending');
+    const escalated = await restarted.claim('9');
+    assert.ok(escalated && escalated.id === original.id && escalated.summary === 'blocked');
+    assert.equal(await store.claim('9'), null);
+    assert.equal(await store.shown('9', escalated.id, escalated.token), true);
+    assert.equal(await store.acknowledge('9', escalated.id, escalated.token), true);
+    assert.equal(await store.status('9', escalated.id), 'acknowledged');
+    assert.equal(await store.claim('9'), null);
 
     const read = createWebsiteDashboardReadDatabase((work, options) => app.$transaction(work, options));
     let observationTime = current.observedAt;
@@ -63,6 +77,7 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
     }));
     const changed = await repo.list('7', { category: 'forms', outcome: 'unknown' });
     assert.equal(changed.items.length, 0);
+    assert.deepEqual(changed.blockedStations, ['ARM']);
     assert.equal(changed.latestFormChanged, true, 'the outcome filter cannot hide a detected change');
     observationTime = later.observedAt;
     const unchanged = await repo.list('7', { category: 'forms' });
@@ -104,6 +119,13 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
     assert.equal(await store.status('7', recovered.id), 'shown');
     assert.equal(await store.acknowledge('7', recovered.id), true);
     assert.equal(await store.status('7', recovered.id), 'acknowledged');
+
+    const readOnly = { compatibility: 'verified' as const, issue: null, checkedForms: [2],
+      runId: 'a13b4bd5-37bf-4013-a2b5-733c00864847' };
+    await store.record(later, () => initial, mapped, { ARM: readOnly });
+    assert.equal((await repo.list('7', { category: 'forms', outcome: 'success' })).items.length, 0);
+    await store.record(later, () => initial, mapped, { ARM: { ...readOnly, written: [2] } });
+    assert.equal((await repo.list('7', { category: 'forms', outcome: 'success' })).items.length, 1);
 
     for (let i = 0; i < 16; i++) {
       const later = structuredClone(current);

@@ -41,13 +41,35 @@ const changeSchema = z.object({
   columns: changes(column).nullable(), definitions: changes(definition).nullable(), sheets: changes(sheet).nullable(),
   keys: changes(key).nullable(), definitionCoverage: z.boolean(), sourceOnly: z.array(code).nullable(),
 });
-export const stationChangeSchema = z.object({
-  station: stationSchema, forms: z.array(changeSchema).min(1).max(formLimit),
+const problemSchema = z.object({
+  formId: integer, missing: z.array(code), wrongType: z.array(code),
+});
+export const evidenceSchema = z.object({
   compatibility: z.enum(['unknown', 'verified', 'blocked']), issue: code.nullable(),
+  checkedForms: z.array(integer).max(formLimit).optional(),
+  problem: problemSchema.optional(), runId: z.uuid().optional(), written: z.array(integer).max(formLimit).optional(),
+});
+export const stationChangeSchema = evidenceSchema.extend({
+  station: stationSchema, forms: z.array(changeSchema).min(1).max(formLimit),
 });
 export type StationChange = z.infer<typeof stationChangeSchema>;
 export type FormChange = z.infer<typeof changeSchema>;
-export type SyncEvidence = { compatibility: StationChange['compatibility']; issue: string | null; checkedForms?: number[] };
+export type SyncEvidence = z.infer<typeof evidenceSchema>;
+export function finishEvidence(proof: SyncEvidence, report: {
+  runId: string; status: string; commit: string; readback: string; succeededAt: string | null;
+}, written: number[]): SyncEvidence {
+  const confirmed = proof.compatibility === 'verified' && report.status === 'COMPLETE' &&
+    report.commit === 'CONFIRMED' && report.readback === 'CONFIRMED' && report.succeededAt;
+  return { ...proof, runId: report.runId,
+    written: confirmed ? written.filter(id => proof.checkedForms?.includes(id)) : [] };
+}
+export function noticePhase(proof: SyncEvidence) {
+  return proof.compatibility === 'blocked' ? 'blocked' : 'initial';
+}
+export function delivered(forms: FormChange[], proof: SyncEvidence) {
+  return Boolean(proof.runId && proof.compatibility === 'verified' && forms.length &&
+    forms.every(({ after }) => after?.catalog && proof.checkedForms?.includes(after.id) && proof.written?.includes(after.id)));
+}
 export function applicableEvidence(forms: FormChange[], proof: SyncEvidence | undefined) {
   if (!proof || !proof.checkedForms) return proof;
   const matches = (form: FormChange) => proof.checkedForms!.includes((form.after ?? form.before)!.id);
@@ -145,7 +167,7 @@ export function diffSnapshots(before: Snapshot, after: Snapshot, mapped: Record<
     if (before.forms.some(form => form.station === station && !family.some(current => current.id === form.id)))
       throw Error('FORM_MONITOR_FORM_MISSING');
     const proof = applicableEvidence(forms, evidence[station]);
-    return forms.length ? [{ station, forms, compatibility: proof?.compatibility ?? 'unknown', issue: proof?.issue ?? null }] : [];
+    return forms.length ? [{ station, forms, ...(proof ?? { compatibility: 'unknown' as const, issue: null }) }] : [];
   });
 }
 

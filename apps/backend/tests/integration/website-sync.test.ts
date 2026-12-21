@@ -323,6 +323,12 @@ test('commits all station replacements together, with rollback and persisted rea
     const checkpointPath=join(dir,'checkpoint.json'),journalPath=join(dir,'journal.json');
     const old=plans.map(plan=>version(plan,10,10,'2026-12-03 00:00:00'));
     const latest=plans.map(plan=>version(plan,20,10,'2026-12-03 00:10:00'));
+    for(const [i,plan] of plans.entries()){
+      for(const doc of [old[i],latest[i]]){
+        doc.form=2001+i;
+        doc.row[plan.columns.findIndex(column=>column.name==='def_top_id')]=String(doc.form);
+      }
+    }
     const initial=old.map(doc=>[doc.row.slice()]);
     initial[0][0]=earlierWebsiteCopy(plans[0],old[0].row,'2026-12-02 23:59:59');
     if(fault==='held old version')initial[1][0][plans[1].updated]='2026-12-03 00:11:00';
@@ -406,7 +412,9 @@ test('commits all station replacements together, with rollback and persisted rea
       }
       return result(command);
     }};
+    const writtenForms=new Map<string,number[]>();
     const report=await syncWebsiteStations({plans,checkpointPath,journalPath,identity:()=>identity,
+      onPersistedForms:(station,ids)=>writtenForms.set(station,ids),
       verify:async()=>{if(fault==='lease lost')throw Error('lost');},
       load:()=>websiteConfig,readSource:async()=>{
         sourceReads++;
@@ -419,6 +427,7 @@ test('commits all station replacements together, with rollback and persisted rea
       },
       createWebsiteClient:()=>website as unknown as WebsiteSqlClient});
     assert.equal(report.error,error,`${fault} at ${report.stage}`);
+    if(fault==='none')assert.deepEqual([...writtenForms.values()],[[2001],[2002],[2003]]);
     assert.equal(connections,fault.startsWith('baseline changed')?2:1,fault);
     assert.equal(sourceReads,['baseline changed once','baseline changed twice'].includes(fault)?2:1,fault);
     const sourceBlocked=fault==='incomplete source'||fault==='unverified source';

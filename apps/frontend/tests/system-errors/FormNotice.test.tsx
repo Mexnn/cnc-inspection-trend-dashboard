@@ -55,7 +55,7 @@ it('starts countdown after paint, persists seen separately and proceeds through 
   await advance(2_100);
   expect(host.textContent).toContain('การเพิ่มคอลัมน์ในสถานี CENTER');
   await act(async () => host.querySelector('button')!.click());
-  expect(service.acknowledge).toHaveBeenCalledWith(newForm.id, expect.any(AbortSignal));
+  expect(service.acknowledge).toHaveBeenCalledWith(newForm.id, expect.any(AbortSignal), newForm.token);
   expect(host.textContent).toBe('');
 });
 
@@ -94,4 +94,16 @@ it('does not claim behind a dialog and aborts in-flight work when the Admin work
     expect(pending?.aborted).toBe(true);
     expect(host.textContent).toBe('');
   } finally { dialog.remove(); }
+});
+
+it('shows the actual transition, pending state and opens form history', async () => {
+  const service = fixture();
+  service.claim.mockReset().mockResolvedValueOnce({ ...oldForm, table: 'public.report_2002', previous: 'public.report_2' });
+  const open = vi.fn();
+  await act(async () => root.render(<FormNotice service={service} onOpenLog={open} />));
+  await advance(50);
+  expect(host.textContent).toContain('public.report_2 → public.report_2002');
+  expect(host.textContent).toContain('รอผลซิงก์');
+  await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent?.includes('System Log'))!.click());
+  expect(open).toHaveBeenCalledOnce();
 });
