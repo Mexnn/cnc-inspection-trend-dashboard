@@ -111,9 +111,10 @@ it('selects a BOOM measurement directly and uses the latest Part No. returned by
   await act(async () => root.render(<DistributionPage onSessionExpired={onExpired}/>));
   expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   await act(async () => choose('#pc-section','boom'));
-  expect(host.querySelector('.calendar-trigger')?.textContent).toContain('ล่าสุด 30 คัน · ทุก Model');
+  expect(host.querySelector('.calendar-trigger > span')?.firstChild?.textContent).toBe('ล่าสุด 30 คัน');
   expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('18 – 21 ธ.ค. 2569');
   await act(async () => choose('#pc-model','20T'));
+  expect(host.querySelector('.calendar-trigger > span')?.firstChild?.textContent).toBe('ล่าสุด 30 คัน');
   expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('1 ม.ค. 2569');
   expect(api).toHaveBeenCalledTimes(1);
   expect(host.querySelector<HTMLSelectElement>('#pc-point')?.disabled).toBe(false);

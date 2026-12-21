@@ -100,8 +100,8 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
      <div className="dashboard-calendar-label filter-field"><span>วันตรวจ / ช่วงเวลา</span>
       <CalendarPicker section={section} months={months.data??[]} from={from} to={to} period={period}
        latestSummary={!from && section ? {
-        label:dates?.length===0 ? 'ไม่พบข้อมูล' : `ล่าสุด ${dates?.length??30} คัน${model?'':' · ทุก Model'}`,
-        dates:dates ? (dates.length ? inspectionSpan(dates) : '') :
+        label:'ล่าสุด 30 คัน',
+        dates:dates ? (dates.length ? inspectionSpan(dates) : 'ไม่พบข้อมูล') :
          modelGone ? 'ไม่พบ Model ที่เลือก' : (model ? error||optionsError : preview.error) ? 'โหลดวันตรวจไม่สำเร็จ' : 'กำลังโหลดวันตรวจ…',
        } : undefined}
        generation={generation} onSessionExpired={onSessionExpired}
