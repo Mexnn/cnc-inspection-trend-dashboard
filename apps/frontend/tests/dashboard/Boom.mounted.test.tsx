@@ -200,7 +200,7 @@ it.each(['center','arm','boom'] as const)('isolates %s trend periods and discard
   vi.spyOn(dashboardService,'modelsRange').mockResolvedValue(['M']);
   vi.spyOn(dashboardService,'models').mockResolvedValue(['M']);
   const snapshot=(count:number,part:string)=>{
-    const vehicles=Array.from({length:count},(_,i)=>({serial:'S'+i,reportId:String(i),registeredAt:'2026-01-31'}));
+    const vehicles=Array.from({length:count},(_,i)=>({serial:'S'+i,reportId:String(i),registeredAt:'2026-01-31',inspectionDate:i===5?'2026-01-18':'2026-01-21'}));
     const samples=vehicles.map(({reportId})=>({reportId,actual:'3',min:'1',max:'9',std:'5 mm',unit:'mm',outcome:0 as const}));
     return {section,model:'M',count,part,vehicles,groups:[{...group,components:group.components.map(c=>({...c,samples}))}]};
   };
@@ -219,6 +219,7 @@ it.each(['center','arm','boom'] as const)('isolates %s trend periods and discard
   });
   await mount();
   expect(host.textContent).toContain('30/30');
+  expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('18 – 21 ม.ค. 2569');
   await click('.calendar-trigger');
   await click('.period-options button','รายสัปดาห์');
   await click('.calendar-grid button','31');
@@ -228,6 +229,7 @@ it.each(['center','arm','boom'] as const)('isolates %s trend periods and discard
   await click('.calendar-current-month');
   await act(async()=>finish());
   expect(host.textContent).toContain('MONTH');
+  expect(host.querySelector('.calendar-trigger small')).toBeNull();
   expect(host.textContent).toContain('35 คัน');
   expect(host.textContent).not.toContain('/30');
   expect(host.querySelector('.chart-card')?.getAttribute('data-axis')).toBe('Y');
@@ -242,4 +244,5 @@ it.each(['center','arm','boom'] as const)('isolates %s trend periods and discard
   await click('.calendar-trigger');
   await click('.period-options button','ล่าสุด 30 คัน');
   expect(host.textContent).toContain('LATEST');
+  expect(host.querySelector('.calendar-trigger small')?.textContent).toBe('18 – 21 ม.ค. 2569');
 });

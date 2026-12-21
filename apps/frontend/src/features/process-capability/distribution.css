@@ -6,6 +6,8 @@
 .pc-ref .top .dashboard-date-notice{margin:0}
 .pc-ref .panel{padding:clamp(12px,2.5vw,22px);background:#fff;border:1px solid #dbe6f2;border-radius:14px;margin-bottom:14px}
 .pc-ref .section-title,.pc-ref .point-hd h2{font-size:16px;font-weight:750;margin-bottom:6px}
+.dashboard.pc-ref .calendar-trigger:has(small){padding-block:4px;line-height:1.45}
+.pc-ref .calendar-trigger small{display:block;color:#435e78;font-size:12px;font-weight:500}
 .pc-ref .filter-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1.7fr);gap:12px}
 .pc-ref .point-hd{margin-bottom:14px}
 .pc-ref .pc-reference-part{color:#435e78;font-size:13px;overflow-wrap:anywhere}

@@ -3,7 +3,7 @@ import { boomMapping } from './boom-mapping.js';
 import { distributionPeriodSql, rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
 import {measurementOutcomeSql,measurementUnitSql,nonFinite} from './measurement-bounds.js';
-import {modelSql,partNumberSql,quote,serialSql} from './observation-sql.js';
+import {inspection,modelSql,partNumberSql,quote,serialSql} from './observation-sql.js';
 
 type Measurement=Extract<Point,{kind:'measurement'}>;
 export type DistributionSection=Section;
@@ -60,7 +60,7 @@ for(const section of ['center','arm','boom'] as const){
 
 export type DistributionSnapshot={
  section:Section;model:string;count:number;part?:string;
- vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
+ vehicles:Array<{reportId:string;serial:string;registeredAt:string;inspectionDate:string|null}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
   reference?:{reportId:string;min:string|null;max:string|null;excludedOlder:number};
   samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;unit:'mm'|null;outcome:-1|0|1|null}>;
@@ -100,16 +100,17 @@ export function createDistributionRepository(db:ReadDatabase){
    ]);
    const sql=(range?distributionPeriodSql(section,range.from===range.to):rollingDistributionSelectionSql(section,part!==undefined?'explicit':latestPart?'latest':'all'))+
     ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
+      to_char(src.${inspection(registry[section])},'YYYY-MM-DD') AS inspected_on,
       ${useCurrentSpec?`src.def_top_id AS source_form,${partNumberSql(registry[section])} AS part,`:''}${projections.join(',')}
       FROM selected JOIN ${registry[section].table} src ON src.rep_top_id=selected.rep_top_id
       ORDER BY ${range?'selected.inspection_date DESC,selected.sys_regist_time DESC NULLS LAST,selected.rep_top_id DESC':useCurrentSpec?'selected.sys_regist_time DESC,selected.rep_top_id DESC':'selected.sys_regist_time,selected.rep_top_id'}`;
-   type Row={report_id:string;serial:string;registered_at_local:string;source_form?:number|null;part?:string}
+   type Row={report_id:string;serial:string;registered_at_local:string;inspected_on:string|null;source_form?:number|null;part?:string}
     & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`|`spec${number}`,string|null>
     & Record<`outcome${number}`,-1|0|1|null>
     & Record<`unit${number}`,'mm'|null>;
    const rows=await db.query<Row>(sql,range?[model,range.from,range.to]:part===undefined?[model]:[model,part]);
    const latest=useCurrentSpec?rows[0]:undefined;
-   const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
+   const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local),inspectionDate:row.inspected_on??null}));
    const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{
     const index=points.findIndex(point=>point.point_id===component.id);
     const key=`spec${index}` as const;

@@ -1,6 +1,6 @@
 import type { DashboardSourceMetadata, SectionId } from '../dashboard/dashboard-types';
 
-export type DistributionVehicle = { reportId: string; serial: string; registeredAt: string };
+export type DistributionVehicle = { reportId: string; serial: string; registeredAt: string; inspectionDate?: string | null };
 export type MeasurementSample = {
   reportId: string;
   actual: string | null;

@@ -10,6 +10,7 @@ type Props = {
  onRange: (mode: PeriodMode, from: string, to: string) => void;
  onSessionExpired: () => void;
  onLatest?:()=>void;
+ latestSummary?: { label:string; dates:string };
  dayOnly?: boolean;
  generation?:number;
 };
@@ -142,10 +143,14 @@ function StationCalendarPicker(p: Props) {
    else apply(action.from,action.to);
   };
  const display = p.from ? `${calendarLabels[p.period]} · ${thaiDate(p.from)}${p.from!==p.to?' – '+thaiDate(p.to):''}`:p.onLatest?'ล่าสุด 30 คัน':'เลือกวันที่';
+ const summary = !p.from && p.onLatest ? p.latestSummary : undefined;
  return <div className="calendar-control" ref={controlRef}>
   <button ref={triggerRef} type="button" className="calendar-trigger admin-select-trigger" disabled={!p.section}
-   aria-label="เลือกช่วงเวลาการตรวจ" aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}>
-   <CalendarDays size={17} aria-hidden="true"/><span>{display}</span><ChevronDown size={16} aria-hidden="true"/>
+   aria-label="เลือกช่วงเวลาการตรวจ" aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}
+   aria-description={summary ? [summary.label, summary.dates].filter(Boolean).join(' ') : undefined}>
+   <CalendarDays size={17} aria-hidden="true"/>
+   <span>{summary?.label ?? display}{summary?.dates && <small>{summary.dates}</small>}</span>
+   <ChevronDown size={16} aria-hidden="true"/>
   </button>
   {open && <div className="calendar-popover" role="dialog" aria-label="เลือกวันที่และช่วงเวลา">
    <strong>เลือกช่วงเวลาการตรวจ</strong>

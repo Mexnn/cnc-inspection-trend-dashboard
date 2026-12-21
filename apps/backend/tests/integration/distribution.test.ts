@@ -11,7 +11,7 @@ test('CENTER group metadata comes only from mapped Measurement registry and has 
 test('a single rolling SQL cohort query feeds ALL components with identical 30 report IDs',async()=>{
  const calls:{sql:string;args:unknown[]}[]=[];
  const ordered=Array.from({length:30},(_,i)=>({
-  report_id:String(600+i),serial:'T26X'+String(100+i),registered_at_local:'2026-11-12T13:00:00.000000',
+  report_id:String(600+i),serial:'T26X'+String(100+i),registered_at_local:'2026-11-12T13:00:00.000000',inspected_on:'2026-11-10',
   ...Object.fromEntries(Array.from({length:7},(_,j)=>[
    ['a'+j,String(i+j*.1+2)],['lo'+j,'0'],['st'+j,'3'],['hi'+j,'20'],
   ]).flat()),
@@ -30,6 +30,8 @@ test('a single rolling SQL cohort query feeds ALL components with identical 30 r
  assert.doesNotMatch(calls[0].sql,/INSERT|UPDATE|DELETE|TRUNCATE/i);
  const sourceIds=response.vehicles.map(v=>v.reportId);
  assert.equal(response.count,30);
+ assert.equal(response.vehicles[0].inspectionDate,'2026-11-10');
+ assert.match(calls[0].sql,/to_char\(src\."[^"]+",'YYYY-MM-DD'\) AS inspected_on/);
  for(const component of response.groups.flatMap(g=>g.components)){
   assert.deepEqual(component.samples.map(v=>v.reportId),sourceIds);
   assert.equal(new Set(component.samples.map(v=>v.reportId)).size,30);
