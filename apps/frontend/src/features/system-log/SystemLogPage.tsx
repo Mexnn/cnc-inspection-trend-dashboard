@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { actorText, categories, formActorText, outcomes, pageSize, type Category, type Event, type EventDetail,
   type EventPage, type Filters, type Outcome } from '../../../../backend/src/modules/system-log/contract';
 import { ApiError } from '../../lib/account-service';
@@ -125,7 +125,7 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
   event: Event; snapshot: string; onClose: () => void; onExpired: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [failure, setFailure] = useState('');
   const [acking, setAcking] = useState(false);
@@ -136,7 +136,7 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
     const node = dialog.current;
     const trigger = document.activeElement;
     node?.showModal();
-    close.current?.focus();
+    title.current?.focus();
     return () => {
       if (node?.open) node.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
@@ -180,11 +180,10 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
     }
   }
 
-  return <dialog className="system-log-dialog" ref={dialog} aria-labelledby="system-log-detail-title"
+  return <dialog className="system-log-dialog" ref={dialog} closedby="any" aria-labelledby="system-log-detail-title"
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <header>
-      <h2 id="system-log-detail-title">รายละเอียดเหตุการณ์</h2>
-      <button ref={close} className="button secondary" type="button" aria-label="ปิดรายละเอียด" onClick={onClose}><X size={16} aria-hidden="true" /></button>
+      <h2 id="system-log-detail-title" ref={title} tabIndex={-1}>รายละเอียดเหตุการณ์</h2>
     </header>
     <div className="system-log-detail-event"><h3>{event.labelTh}</h3>{event.formStatus ?? <Result outcome={event.outcome} form={event.source === 'form'} />}</div>
     <section className="system-log-detail-group">

@@ -73,7 +73,9 @@ it.each([
     stations: stages.map(stage => ({ stage, station: 'ARM', scanned: 27, persisted: null, inserted: 3, updated: 2, skipped: 19, held: 3 })),
   });
   expect(dialog.open).toBe(true);
-  expect(dialog.querySelector('button')).toBe(document.activeElement);
+  expect(dialog.getAttribute('closedby')).toBe('any');
+  expect(dialog.querySelector('header button')).toBeNull();
+  expect(dialog.querySelector('h2')).toBe(document.activeElement);
   for (const text of ['ข้อมูลทั่วไป', 'ช่วงเวลาการทำงาน', 'ใช้เวลา (วินาที)', '8.125', 'เส้นทางการซิงค์', 'สรุปผลรายสถานี',
     'ที่มาของบันทึก', 'เลขอ้างอิงเหตุการณ์', '10/12/2026 00:00:00', 'Asia/Bangkok', 'SYNC_DETAIL']) {
     expect(dialog.textContent).toContain(text);

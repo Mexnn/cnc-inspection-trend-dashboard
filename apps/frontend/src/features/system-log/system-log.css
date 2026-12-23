@@ -54,7 +54,9 @@
   border-top: 1px solid #e4ebf3; padding: 10px 0 0 20px; margin: 14px 0 0; color: #52677a;
   font-size: .82rem;
 }
+:root:has(.system-log-dialog[open]) { overflow: hidden; }
 .system-log-dialog {
+  overscroll-behavior: contain; scrollbar-width: none;
   position: fixed; inset: 0; margin: auto; width: min(960px, calc(100% - 32px)); max-height: 88dvh; overflow: auto;
   border: 1px solid #dbe6ef; border-radius: 14px; padding: 24px; box-shadow: 0 14px 60px #0f172a30;
   background: white; color: #19324b; line-height: 1.6;
